@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Verifikasi Kamera - UFO Menoreh</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script defer src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
+  <style>
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;background:#f6f7fb;color:#202a38;font-family:'Plus Jakarta Sans',Arial,sans-serif;display:grid;place-items:center;padding:18px}.card{width:min(100%,520px);background:white;border:1px solid #e9edf2;border-radius:22px;padding:22px;box-shadow:0 16px 45px #18283d14}.brand{display:flex;align-items:center;gap:11px;margin-bottom:16px}.logo{width:42px;height:42px;border-radius:14px;background:linear-gradient(135deg,#f97316,#fb923c);display:grid;place-items:center;color:white;font-weight:800}.brand strong{font-size:15px}.brand small{display:block;color:#7b8491;font-size:10px;margin-top:3px}.tag{display:inline-block;background:#fff2e8;color:#c6530b;border-radius:20px;padding:6px 10px;font-size:10px;font-weight:800}h1{font-size:21px;margin:13px 0 7px}.desc{color:#6e7785;font-size:12px;line-height:1.7;margin:0 0 16px}.video-box{width:100%;aspect-ratio:4/3;background:#111827;border-radius:16px;overflow:hidden;display:grid;place-items:center;position:relative}.video-box video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}.overlay{position:absolute;bottom:10px;left:10px;right:10px;text-align:center;color:#fff;background:#111827b8;border-radius:10px;padding:8px;font-size:10px}.btn{border:0;border-radius:12px;padding:13px 15px;font-size:12px;font-weight:800;cursor:pointer;width:100%;margin-top:12px}.primary{background:linear-gradient(135deg,#f97316,#fb923c);color:white}.secondary{background:#fff2e8;color:#c6530b;border:1px solid #fed7aa}.btn:disabled{opacity:.5}.msg{font-size:11px;line-height:1.6;margin-top:13px;padding:12px;border-radius:11px;background:#eff6ff;color:#1d4ed8;display:none}.msg.show{display:block}.msg.err{background:#fff1ed;color:#b93812}.msg.ok{background:#eaf8f1;color:#126c49}.privacy{font-size:10px;color:#8b94a1;line-height:1.6;margin-top:15px}.hidden{display:none!important}.spinner{width:18px;height:18px;border:2px solid #fed7aa;border-top-color:#f97316;border-radius:50%;display:inline-block;animation:spin .7s linear infinite;vertical-align:middle;margin-right:7px}@keyframes spin{to{transform:rotate(360deg)}}
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="brand"><div class="logo">UFO</div><div><strong>UFO Menoreh</strong><small>Gerbang verifikasi kehadiran</small></div></div>
+    <span class="tag" id="modeTag">VERIFIKASI</span>
+    <h1 id="heading">Verifikasi wajah</h1>
+    <p class="desc" id="description">Izinkan akses kamera dan lokasi. Pastikan wajah terlihat jelas dan hanya satu orang di depan kamera.</p>
+
+    <section id="cameraSection">
+      <div class="video-box"><video id="video" autoplay muted playsinline></video><div class="overlay" id="videoHint">Kamera belum aktif</div></div>
+      <button class="btn primary" id="startCameraBtn" onclick="startCamera()">AKTIFKAN KAMERA</button>
+    </section>
+
+    <section id="officeSection" class="hidden">
+      <p class="desc">Pastikan Anda sedang berada tepat di titik kantor UFO Menoreh. Tekan tombol di bawah untuk membaca koordinat GPS perangkat ini.</p>
+      <button class="btn primary" id="officeBtn" onclick="captureOfficeGps()">📍 AMBIL LOKASI GPS SEKARANG</button>
+    </section>
+
+    <div id="message" class="msg show">Memuat halaman verifikasi...</div>
+    <div class="privacy" id="privacyText">Template biometrik wajah digunakan untuk pencocokan presensi. Foto/video kamera tidak dikirim atau disimpan oleh aplikasi ini. Verifikasi kedipan mata merupakan pemeriksaan dasar dan bukan jaminan anti-penipuan.</div>
+  </main>
+
+<script>
+  const params=new URLSearchParams(location.search);
+  const mode=params.get('mode')||'';
+  const code=params.get('code')||'';
+  const kind=params.get('kind')||'';
+  const nonce=params.get('nonce')||'';
+  const parentOrigin=params.get('parentOrigin')||'';
+  const MODEL_URL='https://cdn.jsdelivr.net/gh/justadudewhohacks/face-api.js@0.22.2/weights';
+  let stream=null, running=false, sawOpen=false, sawClosed=false, blinkDone=false, descriptors=[];
+  const $=id=>document.getElementById(id);
+
+  function message(text,type='info'){$('message').textContent=text;$('message').className='msg show'+(type==='err'?' err':type==='ok'?' ok':'');}
+  function validateSetup(){
+    if(!nonce||!parentOrigin||!/^https:\/\//.test(parentOrigin)){message('Parameter keamanan halaman tidak lengkap. Tutup tab ini dan ulangi dari aplikasi utama.','err');return false;}
+    if(!window.opener){message('Tab induk tidak ditemukan. Buka halaman ini dari aplikasi Presensi UFO Menoreh.','err');return false;}
+    return true;
+  }
+  function sendResult(payload){
+    if(!validateSetup())return;
+    window.opener.postMessage(Object.assign({app:'UFO_MENOREH_CAMERA',type:'RESULT',nonce:nonce},payload),parentOrigin);
+    message('Verifikasi selesai. Mengirim hasil ke aplikasi utama...','ok');
+    setTimeout(()=>window.close(),800);
+  }
+  function getGps(){
+    return new Promise((resolve,reject)=>{
+      if(!navigator.geolocation){reject(new Error('Browser tidak mendukung GPS.'));return;}
+      navigator.geolocation.getCurrentPosition(pos=>resolve({latitude:pos.coords.latitude,longitude:pos.coords.longitude,accuracy:pos.coords.accuracy}),err=>reject(new Error(err.code===1?'Izin lokasi ditolak. Aktifkan izin lokasi pada browser.':err.code===2?'Lokasi tidak tersedia. Coba aktifkan GPS dan jaringan internet.':'Permintaan lokasi terlalu lama. Coba lagi.')),{enableHighAccuracy:true,timeout:25000,maximumAge:0});
+    });
+  }
+  async function captureOfficeGps(){
+    if(!validateSetup())return;
+    $('officeBtn').disabled=true; message('Mengambil lokasi GPS presisi...');
+    try{const gps=await getGps();if(gps.accuracy>100)throw new Error('Akurasi GPS '+Math.round(gps.accuracy)+' m terlalu rendah. Coba di area terbuka.');sendResult(gps);}
+    catch(e){message(e.message,'err');$('officeBtn').disabled=false;}
+  }
+  function distance(p1,p2){return Math.hypot(p1.x-p2.x,p1.y-p2.y);}
+  function eyeAspectRatio(points){
+    if(!points||points.length!==6)return 0;
+    const horizontal=2*distance(points[0],points[3]);
+    if(!horizontal)return 0;
+    return (distance(points[1],points[5])+distance(points[2],points[4]))/horizontal;
+  }
+  async function startCamera(){
+    if(!validateSetup())return;
+    $('startCameraBtn').disabled=true;
+    try{
+      message('Memuat model pengenalan wajah...');
+      if(!window.faceapi)throw new Error('Pustaka pengenalan wajah gagal dimuat. Periksa koneksi internet lalu muat ulang.');
+      await Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+        faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+      ]);
+      stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:640},height:{ideal:480}},audio:false});
+      $('video').srcObject=stream; await $('video').play();
+      running=true; message('Kamera aktif. Posisikan wajah di tengah, lalu kedipkan mata satu kali.');
+      $('videoHint').textContent='Kedipkan mata satu kali untuk verifikasi dasar';
+      detectLoop();
+    }catch(e){$('startCameraBtn').disabled=false;message(e.message||'Tidak dapat mengaktifkan kamera.','err');}
+  }
+  async function detectLoop(){
+    if(!running)return;
+    try{
+      const detections=await faceapi.detectAllFaces($('video'),new faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:0.5})).withFaceLandmarks().withFaceDescriptors();
+      if(detections.length===0){$('videoHint').textContent='Wajah belum terdeteksi';}
+      else if(detections.length>1){$('videoHint').textContent='Hanya satu orang boleh di depan kamera';}
+      else{
+        const item=detections[0];
+        const landmarks=item.landmarks;
+        const left=eyeAspectRatio(landmarks.getLeftEye());
+        const right=eyeAspectRatio(landmarks.getRightEye());
+        const ear=(left+right)/2;
+        if(!blinkDone){
+          if(ear>0.22)sawOpen=true;
+          if(sawOpen&&ear<0.17)sawClosed=true;
+          if(sawOpen&&sawClosed&&ear>0.22){blinkDone=true;$('videoHint').textContent='Kedipan terdeteksi · membaca wajah...';message('Kedipan terdeteksi. Mengambil beberapa sampel wajah...','ok');}
+          else $('videoHint').textContent='Silakan kedipkan mata satu kali';
+        }else{
+          descriptors.push(Array.from(item.descriptor));
+          $('videoHint').textContent='Sampel wajah '+descriptors.length+'/3';
+          if(descriptors.length>=3){running=false;await finishFace();return;}
+        }
+      }
+    }catch(e){message('Gagal membaca wajah: '+e.message,'err');}
+    if(running)setTimeout(detectLoop,350);
+  }
+  async function finishFace(){
+    try{
+      const averaged=new Array(128).fill(0);
+      descriptors.forEach(d=>d.forEach((v,i)=>averaged[i]+=v/descriptors.length));
+      stopCamera();
+      if(mode==='enroll'){
+        sendResult({descriptor:averaged});
+      }else if(mode==='attendance'){
+        message('Wajah terbaca. Mengambil lokasi GPS perangkat...');
+        const gps=await getGps();
+        if(gps.accuracy>100)throw new Error('Akurasi GPS '+Math.round(gps.accuracy)+' m terlalu rendah. Coba di area terbuka.');
+        sendResult({descriptor:averaged,latitude:gps.latitude,longitude:gps.longitude,accuracy:gps.accuracy});
+      }else{throw new Error('Jenis verifikasi tidak dikenal.');}
+    }catch(e){message(e.message||'Verifikasi gagal.','err');$('startCameraBtn').disabled=false;}
+  }
+  function stopCamera(){running=false;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}}
+  window.addEventListener('beforeunload',stopCamera);
+
+  if(!validateSetup()){
+    $('startCameraBtn').disabled=true;$('officeBtn').disabled=true;
+  }else if(mode==='office'){
+    $('modeTag').textContent='PENGATURAN GPS KANTOR';$('heading').textContent='Rekam titik lokasi kantor';
+    $('description').textContent='Ambil koordinat GPS dari perangkat admin saat berada di titik kantor.';
+    $('cameraSection').classList.add('hidden');$('officeSection').classList.remove('hidden');
+    $('privacyText').textContent='Koordinat akan dikirim ke aplikasi utama untuk disimpan sebagai pusat radius absensi.';
+    message('Siap mengambil lokasi. Pastikan GPS perangkat aktif.');
+  }else if(mode==='attendance'||mode==='enroll'){
+    $('modeTag').textContent=mode==='attendance'?'ABSENSI '+kind:'PENDAFTARAN WAJAH';
+    $('heading').textContent=mode==='attendance'?'Verifikasi wajah untuk absensi':'Daftarkan wajah karyawan';
+    $('description').textContent='Pastikan hanya satu wajah terlihat, pencahayaan cukup, dan ikuti instruksi kedipan mata.';
+    message('Tekan tombol untuk mengaktifkan kamera dan memulai verifikasi.');
+    if(mode==='enroll')$('privacyText').textContent='Hasil kamera diproses pada perangkat ini. Template angka wajah dikirim ke aplikasi utama; foto/video tidak disimpan.';
+  }else{
+    $('startCameraBtn').disabled=true;message('Mode halaman tidak dikenal. Kembali ke aplikasi utama.','err');
+  }
+</script>
+</body>
+</html>
